@@ -1,0 +1,115 @@
+name: Build and Push to Amazon ECR Public
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: main-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-push:
+    name: Multi-Arch Build & Push to ECR Public
+    runs-on: ubuntu-latest
+    env:
+      ECR_REGISTRY: public.ecr.aws
+      ECR_REPOSITORY: g9y4i6p0/devops/careguide
+      AWS_OIDC_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN }}
+      AWS_ACCESS_KEY_VALUE: ${{ secrets.AWS_ACCESS_KEY || vars.AWS_ACCESS_KEY }}
+      AWS_SECRET_KEY_VALUE: ${{ secrets.AWS_SECRET_KEY || vars.AWS_SECRET_KEY }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate AWS authentication configuration
+        if: env.AWS_OIDC_ROLE_ARN == '' && (env.AWS_ACCESS_KEY_VALUE == '' || env.AWS_SECRET_KEY_VALUE == '')
+        run: |
+          echo "::error::Missing AWS credentials. Configure AWS_ROLE_ARN (recommended GitHub OIDC) or AWS_ACCESS_KEY and AWS_SECRET_KEY in GitHub Actions Secrets."
+          exit 1
+
+      - name: Configure AWS credentials (GitHub OIDC)
+        if: env.AWS_OIDC_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_OIDC_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Configure AWS credentials (Access Keys fallback)
+        if: env.AWS_OIDC_ROLE_ARN == '' && env.AWS_ACCESS_KEY_VALUE != '' && env.AWS_SECRET_KEY_VALUE != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ env.AWS_ACCESS_KEY_VALUE }}
+          aws-secret-access-key: ${{ env.AWS_SECRET_KEY_VALUE }}
+          aws-region: us-east-1
+
+      - name: Login to Amazon ECR Public
+        id: login-ecr-public
+        uses: aws-actions/amazon-ecr-login@v2
+        with:
+          registry-type: public
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Read semantic version and build timestamp
+        id: pkg
+        run: |
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Extract Docker metadata (Git SHA & SemVer tags)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.login-ecr-public.outputs.registry }}/${{ env.ECR_REPOSITORY }}
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=raw,value=${{ github.sha }}
+            type=raw,value=${{ steps.pkg.outputs.version }},enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Build and push multi-architecture Docker image
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ steps.pkg.outputs.version }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ steps.pkg.outputs.build_date }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Publish image metadata summary
+        shell: bash
+        run: |
+          {
+            echo "### Published Multi-Architecture Image"
+            echo ""
+            echo "- **Registry:** \`${{ steps.login-ecr-public.outputs.registry }}/${{ env.ECR_REPOSITORY }}\`"
+            echo "- **Platforms:** \`linux/amd64\`, \`linux/arm64\`"
+            echo "- **Digest:** \`${{ steps.push.outputs.digest }}\`"
+            echo ""
+            echo "**Tags:**"
+            echo '```text'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

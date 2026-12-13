@@ -9,7 +9,9 @@
   },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test test"
+    "lint": "npx --yes eslint@9.22.0 src test",
+    "test": "node --test test",
+    "test:coverage": "node --test --experimental-test-coverage test"
   },
   "dependencies": {
     "express": "^4.21.2",

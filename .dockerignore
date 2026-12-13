@@ -1,4 +1,5 @@
 .git
+.github
 .gitignore
 .dockerignore
 .env
@@ -7,6 +8,8 @@ node_modules
 npm-debug.log*
 coverage
 test
+eslint.config.js
 Dockerfile
 docker-compose.yml
 *.md
+*.csv

@@ -1,0 +1,149 @@
+name: PR CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code-quality:
+    name: Lint, Unit Tests & Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run code linter (ESLint)
+        run: npm run lint
+
+      - name: Run unit tests and generate coverage report
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p coverage
+          node --test --experimental-test-coverage \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \
+            test | tee coverage/test-output.txt
+
+          {
+            echo "### Unit Tests & Coverage Report"
+            echo ""
+            echo '```text'
+            cat coverage/test-output.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-coverage-lcov
+          path: |
+            coverage/lcov.info
+            coverage/test-output.txt
+          retention-days: 14
+
+  lint-infra:
+    name: Dockerfile & Shell Script Linting
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Lint Dockerfile with Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+
+      - name: Lint shell scripts with ShellCheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck
+          fi
+          shellcheck --version
+
+          mapfile -d '' -t shell_files < <(
+            {
+              find . -type f -name '*.sh' -not -path './.git/*' -not -path './node_modules/*' -print0
+              while IFS= read -r -d '' file; do
+                if head -n 1 "$file" 2>/dev/null | grep -qE '^#!\s*(/usr/bin/env[[:space:]]+(sh|bash|dash|ksh)|/(bin|usr/bin)/(sh|bash|dash|ksh))([[:space:]]|$)'; then
+                  printf '%s\0' "$file"
+                fi
+              done < <(find . -type f -not -name '*.sh' -not -path './.git/*' -not -path './node_modules/*' -print0)
+            } | sort -zu
+          )
+
+          if [ "${#shell_files[@]}" -eq 0 ]; then
+            echo "No shell scripts found in repository; skipping ShellCheck execution."
+          else
+            echo "Running ShellCheck on ${#shell_files[@]} file(s):"
+            printf ' - %s\n' "${shell_files[@]}"
+            shellcheck --severity=style "${shell_files[@]}"
+          fi
+
+  build-and-scan:
+    name: Docker Build & Trivy Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Extract image build metadata
+        id: meta
+        run: |
+          echo "app_version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "image_tag=care-guide-devops-task:pr-${{ github.event.pull_request.number || github.run_id }}-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          load: true
+          push: false
+          tags: ${{ steps.meta.outputs.image_tag }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.app_version }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ steps.meta.outputs.build_date }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Report HIGH and CRITICAL vulnerabilities (informational)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image_tag }}
+          format: table
+          exit-code: '0'
+          severity: HIGH,CRITICAL
+          vuln-type: os,library
+
+      - name: Fail build on CRITICAL vulnerabilities (Trivy)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.image_tag }}
+          format: table
+          exit-code: '1'
+          severity: CRITICAL
+          vuln-type: os,library

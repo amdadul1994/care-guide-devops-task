@@ -5,3 +5,4 @@ npm-debug.log*
 !.env.example
 coverage/
 .DS_Store
+terraform_user_accessKeys.csv

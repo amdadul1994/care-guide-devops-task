@@ -83,3 +83,25 @@ curl http://localhost:8080/metrics
 docker compose logs -f
 docker compose down
 ```
+
+## CI/CD Pipeline (GitHub Actions)
+
+Two workflows are configured under `.github/workflows/`:
+
+### 1. Pull Request CI ([`.github/workflows/pr-ci.yml`](.github/workflows/pr-ci.yml))
+Runs on every Pull Request and enforces:
+- **Code linting:** ESLint via [`eslint.config.js`](eslint.config.js) (`npm run lint`)
+- **Unit tests & coverage reporting:** Node.js test runner with coverage (`--experimental-test-coverage`), publishing a summary to the GitHub Actions job summary and uploading `coverage/lcov.info` as an artifact
+- **Dockerfile & shell script linting:** `hadolint/hadolint-action` against [`Dockerfile`](Dockerfile) and `shellcheck` across any `*.sh` or shell-shebang scripts
+- **Container build & Trivy vulnerability scan:** Builds the image with Buildx + GitHub Actions layer caching (`type=gha`) and runs `aquasecurity/trivy-action`, failing the pipeline on any `CRITICAL` vulnerability
+
+### 2. Main Branch CD ([`.github/workflows/main-cd.yml`](.github/workflows/main-cd.yml))
+Runs on pushes to `main` (and `v*.*.*` tags):
+- **Multi-architecture build:** Uses QEMU + Docker Buildx to build `linux/amd64` and `linux/arm64` images with GitHub Actions layer caching (`type=gha`)
+- **Immutable tagging (no `latest`):** Tags images with both the Git commit SHA (`sha-<short>` and full SHA) and semantic version (`package.json` `version` on `main`, plus SemVer tag patterns on `v*.*.*` tags)
+- **Registry push:** Pushes to Amazon ECR Public (`public.ecr.aws/g9y4i6p0/devops/careguide`) in region `us-east-1`
+
+#### AWS Authentication Setup (GitHub Repository Settings)
+The CD workflow supports **GitHub OIDC (recommended)** and falls back to IAM access keys if OIDC is not configured:
+- **Preferred (GitHub OIDC):** Set `AWS_ROLE_ARN` in GitHub Repository **Variables** or **Secrets** to an IAM role trusting `token.actions.githubusercontent.com` with `ecr-public:*` / `sts:GetServiceBearerToken` permissions.
+- **Access Keys fallback:** Set `AWS_ACCESS_KEY` and `AWS_SECRET_KEY` in GitHub Repository **Secrets** (`Settings → Secrets and variables → Actions → Secrets`).
