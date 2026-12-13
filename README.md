@@ -99,9 +99,9 @@ Runs on every Pull Request and enforces:
 Runs on pushes to `main` (and `v*.*.*` tags):
 - **Multi-architecture build:** Uses QEMU + Docker Buildx to build `linux/amd64` and `linux/arm64` images with GitHub Actions layer caching (`type=gha`)
 - **Immutable tagging (no `latest`):** Tags images with both the Git commit SHA (`sha-<short>` and full SHA) and semantic version (`package.json` `version` on `main`, plus SemVer tag patterns on `v*.*.*` tags)
-- **Registry push:** Pushes to Amazon ECR Public (`public.ecr.aws/g9y4i6p0/devops/careguide`) in region `us-east-1`
+- **Registry push:** Pushes to private Amazon ECR (`319225353639.dkr.ecr.ap-southeast-2.amazonaws.com/careguide`) in region `ap-southeast-2`
 
 #### AWS Authentication Setup (GitHub Repository Settings)
 The CD workflow supports **GitHub OIDC (recommended)** and falls back to IAM access keys if OIDC is not configured:
-- **Preferred (GitHub OIDC):** Set `AWS_ROLE_ARN` in GitHub Repository **Variables** or **Secrets** to an IAM role trusting `token.actions.githubusercontent.com` with `ecr-public:*` / `sts:GetServiceBearerToken` permissions.
+- **Preferred (GitHub OIDC):** Set `AWS_ROLE_ARN` in GitHub Repository **Variables** or **Secrets** to an IAM role trusting `token.actions.githubusercontent.com` with Amazon ECR push permissions (`ecr:GetAuthorizationToken`, `ecr:BatchCheckLayerAvailability`, `ecr:InitiateLayerUpload`, `ecr:UploadLayerPart`, `ecr:CompleteLayerUpload`, `ecr:PutImage`).
 - **Access Keys fallback:** Set `AWS_ACCESS_KEY` and `AWS_SECRET_KEY` in GitHub Repository **Secrets** (`Settings → Secrets and variables → Actions → Secrets`).
