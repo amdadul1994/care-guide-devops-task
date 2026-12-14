@@ -1,0 +1,14 @@
+aws_region            = "ap-southeast-2"
+project_name          = "careguide"
+environment           = "staging"
+instance_type         = "t3.micro"
+root_volume_size_gb   = 20
+app_port              = 8080
+host_port             = 8080
+allowed_ingress_cidrs = ["0.0.0.0/0"]
+extra_ingress_ports   = [22, 80, 443]
+key_name              = "care-guide-ssh-key"
+ecr_repository_name   = "careguide"
+image_tag             = "1.0.0"
+log_level             = "debug"
+log_retention_days    = 14

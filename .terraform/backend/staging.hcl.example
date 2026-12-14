@@ -1,0 +1,5 @@
+bucket       = "<YOUR_TF_STATE_BUCKET_NAME>"
+key          = "staging/terraform.tfstate"
+region       = "ap-southeast-2"
+encrypt      = true
+use_lockfile = true

@@ -1,5 +1,10 @@
 .git
 .github
+.terraform
+k8s
+monitoring
+screenshot
+docker-compose*.yml
 .gitignore
 .dockerignore
 .env
@@ -13,3 +18,4 @@ Dockerfile
 docker-compose.yml
 *.md
 *.csv
+*.txt

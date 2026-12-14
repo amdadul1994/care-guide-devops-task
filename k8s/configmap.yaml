@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: careguide-config
+  namespace: careguide
+  labels:
+    app.kubernetes.io/name: careguide
+data:
+  NODE_ENV: "production"
+  PORT: "8080"
+  LOG_LEVEL: "info"
+  ENVIRONMENT: "local-k8s"
+  SERVICE_NAME: "care-guide-devops-task"
+  SHUTDOWN_TIMEOUT_MS: "10000"

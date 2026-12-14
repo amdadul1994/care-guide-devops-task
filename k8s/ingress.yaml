@@ -1,0 +1,20 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: careguide
+  namespace: careguide
+  labels:
+    app.kubernetes.io/name: careguide
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: careguide.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: careguide
+                port:
+                  name: http

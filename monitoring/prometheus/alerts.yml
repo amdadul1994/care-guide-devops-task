@@ -1,0 +1,79 @@
+groups:
+  - name: careguide-application
+    rules:
+      - alert: AppInstanceDown
+        expr: up{job="careguide-app"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          service: careguide
+        annotations:
+          summary: "CareGuide application instance is down"
+          description: "Prometheus failed to scrape {{ $labels.instance }} (job={{ $labels.job }}) for 30s."
+
+      - alert: AppHighErrorRate
+        expr: |
+          (
+            sum(rate(http_request_errors_total{job="careguide-app"}[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total{job="careguide-app"}[5m])), 0.001)
+          ) > 0.05
+          and
+          sum(rate(http_requests_total{job="careguide-app"}[5m])) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+          service: careguide
+        annotations:
+          summary: "CareGuide HTTP error rate above 5%"
+          description: "Error ratio is {{ $value | humanizePercentage }} over the last 5m."
+
+      - alert: AppHighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_request_duration_seconds_bucket{job="careguide-app"}[5m])) by (le)
+          ) > 0.5
+        for: 3m
+        labels:
+          severity: warning
+          service: careguide
+        annotations:
+          summary: "CareGuide p95 request latency above 500ms"
+          description: "p95 latency has exceeded 0.5s (current={{ $value | printf \"%.3f\" }}s) for 3m."
+
+  - name: careguide-infrastructure
+    rules:
+      - alert: HostDiskUsageHigh
+        expr: |
+          (
+            1 - (
+              node_filesystem_avail_bytes{job="node-exporter",mountpoint="/",fstype!~"tmpfs|overlay"}
+              /
+              node_filesystem_size_bytes{job="node-exporter",mountpoint="/",fstype!~"tmpfs|overlay"}
+            )
+          ) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          layer: host
+        annotations:
+          summary: "Host root filesystem usage above 80%"
+          description: "Root disk usage on {{ $labels.instance }} is {{ $value | printf \"%.1f\" }}%."
+
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          (
+            container_memory_working_set_bytes{job="cadvisor",name!=""}
+            /
+            container_spec_memory_limit_bytes{job="cadvisor",name!=""}
+          ) > 0.85
+          and
+          container_spec_memory_limit_bytes{job="cadvisor",name!=""} > 0
+        for: 2m
+        labels:
+          severity: warning
+          layer: container
+        annotations:
+          summary: "Container {{ $labels.name }} memory usage above 85% of limit"
+          description: "Container {{ $labels.name }} is using {{ $value | humanizePercentage }} of its configured memory limit."

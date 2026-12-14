@@ -1,0 +1,83 @@
+// 1. Discover all Docker containers on the host via the Docker socket
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "5s"
+}
+
+// 2. Relabel Docker metadata into clean, low-cardinality stream labels
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "compose_service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    target_label  = "stream"
+  }
+}
+
+// 3. Tail container logs and forward into the JSON processing pipeline
+loki.source.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  targets          = discovery.relabel.containers.output
+  forward_to       = [loki.process.docker_json.receiver]
+  relabel_rules    = discovery.relabel.containers.rules
+  refresh_interval = "5s"
+}
+
+// 4. Parse structured JSON logs from the app while keeping label cardinality low:
+//    - Low-cardinality fields (level, service, environment, route, method) -> Loki labels
+//    - Potentially unbounded fields (path, statusCode, durationMs) -> Loki structured metadata
+//    - Original JSON log line is preserved for ad-hoc `| json` queries in Grafana
+loki.process "docker_json" {
+  forward_to = [loki.write.local_loki.receiver]
+
+  stage.docker {}
+
+  stage.json {
+    expressions = {
+      level       = "level",
+      service     = "service",
+      environment = "environment",
+      route       = "route",
+      method      = "method",
+      path        = "path",
+      statusCode  = "statusCode",
+      durationMs  = "durationMs",
+    }
+  }
+
+  stage.labels {
+    values = {
+      level       = "",
+      service     = "",
+      environment = "",
+      route       = "",
+      method      = "",
+    }
+  }
+
+  stage.structured_metadata {
+    values = {
+      path       = "",
+      statusCode = "",
+      durationMs = "",
+    }
+  }
+}
+
+// 5. Ship processed logs to Loki over the internal observability network
+loki.write "local_loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

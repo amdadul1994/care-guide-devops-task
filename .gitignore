@@ -6,3 +6,15 @@ npm-debug.log*
 coverage/
 .DS_Store
 terraform_user_accessKeys.csv
+terraform_user_accessKeys.txt
+*.ppk
+*.pem
+.terraform/.terraform/
+.terraform/*.tfstate
+.terraform/*.tfstate.*
+.terraform/*.tfplan
+.terraform/crash.log
+.terraform/crash.*.log
+.terraform/backend/*.hcl
+!.terraform/backend/*.hcl.example
+k8s/.secret.env
