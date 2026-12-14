@@ -1,0 +1,11 @@
+[Unit]
+Description=CareGuide System Health Check
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/system_health.sh --disk 80 --cpu 90 --mem 85 --log-file /var/log/careguide/health_log.txt
+StandardOutput=journal
+StandardError=journal
+# Exit codes 1 (warning) and 2 (critical) are expected health statuses, not unit launch failures
+SuccessExitStatus=0 1 2

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run CareGuide System Health Check every 5 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+AccuracySec=15s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

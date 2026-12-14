@@ -111,6 +111,18 @@ Runs on pushes to `main` (deploys to `staging`), `v*.*.*` tags (deploys to `prod
 | `EC2_INSTANCE_ID` | Variable | Optional | Explicit EC2 instance ID override; if omitted, the workflow discovers the running instance tagged `Project=careguide,Environment=<env>` |
 | `AUTO_DEPLOY` | Variable | Optional | Set to `'false'` to skip the `deploy` job after pushing to ECR |
 
+#### CI/CD Run Screenshots (Build, ECR Push & SSM Deploy to EC2)
+Verified GitHub Actions run showing both **Multi-Arch Build & Push to Amazon ECR** and **Deploy to EC2 via SSM (staging)** passing:
+
+1. **Workflow Run & Job Setup:**
+   ![GitHub Actions CI/CD Overview](screenshot/github-cicd-1.png)
+2. **AWS Authentication, ECR Login, QEMU & Buildx Setup:**
+   ![GitHub Actions ECR Login and Buildx](screenshot/github-cicd-2.png)
+3. **Metadata Tagging (`1.0.0` + Git SHA) & Multi-Arch (`linux/amd64`, `linux/arm64`) Push:**
+   ![GitHub Actions Multi-Arch Build and Push](screenshot/github-cicd-3.png)
+4. **Post-Push Cache & Cleanup:**
+   ![GitHub Actions Post-Push Cleanup](screenshot/github-cicd-4.png)
+
 ## Infrastructure as Code (Terraform)
 
 All Terraform files are located under [`.terraform/`](.terraform/):
@@ -339,3 +351,48 @@ All three dashboards are provisioned automatically from [`monitoring/grafana/das
 2. **Correlate immediately in the embedded Loki Logs panel:** Look directly below on the **Application Error & Warning Logs (Loki)** panel (`{container="care-guide-devops-task", level=~"warn|error"} | json`) aligned to the same time window. Expand any error log entry to inspect `path`, `statusCode`, `durationMs`, `errorMessage`, and `remoteAddress` (for example, distinguishing a flood of `404` requests to unknown paths from `500` `Unhandled application error` stack/message entries).
 3. **Drill down in Grafana Explore (LogQL):** If you need deeper filtering, click **Explore → Loki** and filter by structured metadata or JSON fields without needing high-cardinality labels, e.g. `{container="care-guide-devops-task", level="error"} | json | statusCode="500"` or `{container="care-guide-devops-task", level="warn"} | path=~"/api/.*"`.
 4. **Rule out resource exhaustion on Host & Containers dashboards:** Switch to **CareGuide - Containers (cAdvisor)** and **CareGuide - Host Metrics (Node Exporter)** at the same time range to verify whether the error/latency spike coincided with `care-guide-devops-task` approaching its `256Mi` memory limit (OOM/GC pressure), CPU throttling, or host disk/network saturation, and check **Alerting → Alert rules** in Grafana/Prometheus to see which thresholds (`AppHighErrorRate`, `AppHighLatencyP95`, `ContainerMemoryNearLimit`) fired.
+
+## Linux Automation Scripting ([`system_health.sh`](system_health.sh))
+
+[`system_health.sh`](system_health.sh) collects CPU usage (`/proc/stat`), memory usage (`/proc/meminfo`), disk usage across mounted filesystems (`df`), load average (`/proc/loadavg`), and the top 5 processes by RSS memory (`ps`), logs timestamped entries to `health_log.txt` with built-in size-based log rotation, and returns monitoring exit codes (`0` = healthy, `1` = warning, `2` = critical).
+
+### Usage & Flags
+```bash
+./system_health.sh --help
+
+# Run with custom thresholds (defaults: --cpu 90 --mem 85 --disk 80)
+./system_health.sh --disk 80 --cpu 90 --mem 85
+
+# Output structured JSON (also appends JSON line to health_log.txt)
+./system_health.sh --json --log-file /var/log/careguide/health_log.txt
+```
+
+- **Configurable thresholds:** `--cpu`, `--mem`, `--disk` (warning) and `--crit-cpu`, `--crit-mem`, `--crit-disk` (critical; defaults `95`/`95`/`90`).
+- **Log rotation:** `--max-log-bytes` (default `1048576` / 1 MiB) and `--log-keep` (default `5` rotated files: `health_log.txt.1`..`.5`).
+
+### Scheduling Every 5 Minutes
+
+#### Option A: systemd Service + Timer (Recommended)
+Unit files are provided under [`deploy/systemd/system-health.service`](deploy/systemd/system-health.service) and [`deploy/systemd/system-health.timer`](deploy/systemd/system-health.timer) (`SuccessExitStatus=0 1 2` prevents systemd from marking warning/critical exit codes as unit failures):
+
+```bash
+sudo install -m 0755 system_health.sh /usr/local/bin/system_health.sh
+sudo mkdir -p /var/log/careguide
+sudo cp deploy/systemd/system-health.service deploy/systemd/system-health.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now system-health.timer
+sudo systemctl list-timers system-health.timer
+```
+
+#### Option B: Cron Entry
+A ready-to-use cron file is provided at [`deploy/cron/system-health.cron`](deploy/cron/system-health.cron):
+
+```cron
+*/5 * * * * root /usr/local/bin/system_health.sh --disk 80 --cpu 90 --mem 85 --log-file /var/log/careguide/health_log.txt >/dev/null 2>&1
+```
+Install with:
+```bash
+sudo install -m 0755 system_health.sh /usr/local/bin/system_health.sh
+sudo mkdir -p /var/log/careguide
+sudo install -m 0644 deploy/cron/system-health.cron /etc/cron.d/system-health
+```

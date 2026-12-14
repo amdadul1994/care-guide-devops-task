@@ -4,7 +4,10 @@
 k8s
 monitoring
 screenshot
+deploy
 docker-compose*.yml
+health_log.txt*
+system_health.sh
 .gitignore
 .dockerignore
 .env

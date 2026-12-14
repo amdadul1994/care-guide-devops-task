@@ -18,3 +18,5 @@ terraform_user_accessKeys.txt
 .terraform/backend/*.hcl
 !.terraform/backend/*.hcl.example
 k8s/.secret.env
+health_log.txt
+health_log.txt.*
